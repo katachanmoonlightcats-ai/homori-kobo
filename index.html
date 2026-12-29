@@ -47,10 +47,11 @@ i{width:10px;height:10px;border-radius:3px;display:inline-block}
 <div id="ranges"></div></section>
 <section><h2>3. ハモリを選ぶ</h2><div class="row" id="parts"></div><p id="partnote" hidden style="font-size:12px">上ハモ・下ハモは、区間ごとの設定を使います。</p>
 <label class="row" style="margin-top:10px">音量<input type="range" id="hv" min="0" max="3" step="0.1" value="1.5"></label>
-<label class="row"><input type="checkbox" id="solo"> ハモリだけにする</label>
 <label class="row"><input type="checkbox" id="wide" checked> ハモリを左右に広げる</label>
 <details style="margin-top:8px"><summary>音が合わないとき</summary><div class="row" style="margin-top:8px"><span>キー</span><select id="key" aria-label="キー"></select></div></details></section>
-<section><h2>4. 聴く・保存する</h2><div class="row"><button class="pri" id="play">再生</button><span class="row" id="saves" hidden><button id="mp3">MP3で保存</button><button id="mp4">MP4（音声）</button><button id="mv" hidden>映像つきMP4</button></span></div><audio id="out" controls hidden style="width:100%;margin-top:10px"></audio></section>
+<section><h2>4. 聴く・保存する</h2>
+<label class="row"><input type="checkbox" id="solo"> ハモリの声だけ（原曲を入れない）</label>
+<label class="row" style="margin-bottom:10px"><input type="checkbox" id="cut" disabled> 指定した区間だけを切り出す</label><div class="row"><button class="pri" id="play">再生</button><span class="row" id="saves" hidden><button id="mp3">MP3で保存</button><button id="mp4">MP4（音声）</button><button id="mv" hidden>映像つきMP4</button></span></div><audio id="out" controls hidden style="width:100%;margin-top:10px"></audio></section>
 <p id="msg" role="status"></p>
 <div hidden><input type="checkbox" id="sep" checked><select id="orig"><option value="full"></option><option value="vocal"></option><option value="none"></option></select><span id="origbox"></span><label id="mmbox"><input type="checkbox" id="mm"></label>
 <input type="file" id="mi"><select id="trk"></select><div id="keys"></div><select id="len"><option value="0.5"></option></select><button id="rest"></button><button id="undo"></button><button id="clr"></button><div id="roll"></div><div id="edit"></div><button id="save"></button></div>
@@ -113,7 +114,7 @@ let src=null,ranges=[],start=null;
 const fmt=t=>{const n=Math.round(t*10);return `${Math.floor(n/600)}:${((n%600)/10).toFixed(1).padStart(4,'0')}`};
 const parseT=v=>{const p=v.trim().replace(/：/g,':').split(':').map(Number);return p.length<3&&v.trim()&&p.every(x=>x>=0)?p.reduce((a,x)=>a*60+x,0):null};
 const defPart=()=>$('#u3').checked?($('#d3').checked?'both':'u3'):'d3';
-function showRanges(){$('#ranges').innerHTML=ranges.map((g,i)=>`<div class="row" style="margin-top:6px"><input data-i="${i}" data-k="0" value="${fmt(g[0])}" size="6" aria-label="始め">〜<input data-i="${i}" data-k="1" value="${fmt(g[1])}" size="6" aria-label="終わり"><select data-i="${i}" data-k="2" aria-label="ハモリの種類">${[['d3','下ハモ'],['u3','上ハモ'],['both','両方']].map(([v,l])=>`<option value="${v}" ${g[2]===v?'selected':''}>${l}</option>`).join('')}</select><button data-try="${i}">試聴</button><button data-del="${i}">削除</button></div>`).join('');
+function showRanges(){$('#cut').disabled=!ranges.length;if(!ranges.length)$('#cut').checked=false;syncMv();$('#ranges').innerHTML=ranges.map((g,i)=>`<div class="row" style="margin-top:6px"><input data-i="${i}" data-k="0" value="${fmt(g[0])}" size="6" aria-label="始め">〜<input data-i="${i}" data-k="1" value="${fmt(g[1])}" size="6" aria-label="終わり"><select data-i="${i}" data-k="2" aria-label="ハモリの種類">${[['d3','下ハモ'],['u3','上ハモ'],['both','両方']].map(([v,l])=>`<option value="${v}" ${g[2]===v?'selected':''}>${l}</option>`).join('')}</select><button data-try="${i}">試聴</button><button data-del="${i}">削除</button></div>`).join('');
  $('#parts').hidden=ranges.length>0;$('#partnote').hidden=!ranges.length;drawWave()}
 function addRange(a,z){ranges.push([a,z,defPart()]);ranges.sort((x,y)=>x[0]-y[0]);showRanges();stop()}
 let peaks=null,drag=null;
@@ -133,7 +134,7 @@ function resetRanges(file){ranges=[];start=null;peaks=null;$('#from').textConten
 $('#from').onclick=()=>{start=$('#pv').currentTime;$('#from').textContent=`ここから（${fmt(start)}）`;$('#to').disabled=false};
 $('#to').onclick=()=>{const end=$('#pv').currentTime;if(end<=start)return msg('「ここから」より後の位置で押してください。');const a=start;start=null;$('#from').textContent='ここから';$('#to').disabled=true;msg('');addRange(a,end)};
 $('#ranges').onclick=async e=>{const {del,try:t}=e.target.dataset;if(del!==undefined){ranges.splice(+del,1);showRanges();stop();return}
- if(t===undefined)return;const [a,z]=ranges[t];ctx();const o=$('#out');if(!o.getAttribute('src')&&!await prepareOut())return;
+ if(t===undefined)return;if($('#cut').checked){$('#cut').checked=false;syncMv();stop()}const [a,z]=ranges[t];ctx();const o=$('#out');if(!o.getAttribute('src')&&!await prepareOut())return;
  $('#pv').pause();const go=()=>{o.currentTime=Math.max(0,a-1);stopAt=z+.5;o.play().catch(()=>msg('下の再生ボタンを押してください。'))};o.readyState?go():o.addEventListener('loadedmetadata',go,{once:true});o.scrollIntoView({block:'nearest'})};
 $('#ranges').onchange=e=>{const {i,k}=e.target.dataset,g=ranges[i];if(k==='2')g[2]=e.target.value;else{const t=parseT(e.target.value);if(t!==null&&(k==='0'?t<g[1]:t>g[0]))g[+k]=t;else msg('時間は 1:23.5 のように入れてください。')}showRanges();stop()};
 $('#pv').onplay=()=>$('#out').pause();
@@ -171,6 +172,7 @@ const songLen=()=>Math.max(endT(),src?Math.min(src.buf.duration,600)-src.off:0);
 function schedule(c,t){voices().forEach(v=>{if(v.mel&&(src||!$('#mm').checked))return;if(!v.mel&&useVoice()){const b=c.createBufferSource(),g=c.createGain();b.buffer=voiceBuf(v);g.gain.value=(keepSong()?1:src.gain)*.5*$('#hv').value;let tail=b.connect(g);if($('#wide').checked){const p=c.createStereoPanner();p.pan.value=v.id==='u3'?.4:-.4;tail=tail.connect(p)}tail.connect(gate(c,t,v.id));b.start(t,src.off);if(c===ac)live.push(b);return}v.notes.forEach(n=>tone(n.m,t+n.s,n.d,v.mel?.18:.11*$('#hv').value,v.mel?'triangle':'sine',c))});
  if(useOrig()){const b=c.createBufferSource(),g=c.createGain();b.buffer=$('#orig').value==='full'?src.full:src.buf;g.gain.value=keepSong()?1:src.gain;b.connect(g).connect(c.destination);b.start(t,src.off,songLen());if(c===ac)live.push(b)}}
 function level(buf){const x=buf.getChannelData(0);let e=0,n=0;for(const v of x)if(Math.abs(v)>.02){e+=v*v;n++}return n?.1/Math.sqrt(e/n):1}
+const syncMv=()=>{$('#mv').hidden=!(src&&src.file&&/\.(mp4|mov|m4v)$/i.test(src.file.name))||cutting()};
 function setSrc(v){$('#mv').hidden=!(v&&v.file&&/\.(mp4|mov|m4v)$/i.test(v.file.name));if(v)v.gain=level(v.buf);src=v;$('#origbox').hidden=!v;$('#mmbox').hidden=!!v}
 function stop(){job++;live.forEach(o=>{try{o.stop()}catch{}});live=[];clearTimeout(timer);const o=$('#out');o.pause();if(o.src)URL.revokeObjectURL(o.src);o.removeAttribute('src');o.hidden=true}
 let job=0;
@@ -193,7 +195,7 @@ $('#undo').onclick=()=>{mel.pop();sel=-1;isSample=false;changed()};
 $('#clr').onclick=()=>{mel=[];sel=-1;gap=0;isSample=false;setSrc(null);changed()};
 $('#roll').onclick=e=>{const i=e.target.dataset?.i;sel=i===undefined?-1:+i;draw();if(sel>=0){ctx();tone(mel[sel].m,ac.currentTime,.4,.18,'triangle')}};
 $('#edit').onclick=e=>{const d=e.target.dataset.e;if(d===undefined||sel<0)return;if(+d)mel[sel].m+=+d;else{mel.splice(sel,1);sel=-1}isSample=false;changed()};
-$('#wide').onchange=$('#hv').onchange=$('#orig').onchange=$('#mm').onchange=()=>stop();
+$('#cut').onchange=()=>{syncMv();stop()};$('#wide').onchange=$('#hv').onchange=$('#orig').onchange=$('#mm').onchange=()=>stop();
 ['#parts','#key'].forEach(s=>$(s).onchange=changed);
 async function pitch(x,sr){const W=1024,hop=256,max=Math.floor(sr/70),min=Math.floor(sr/1000),out=[],df=new Float32Array(max+1);
  for(let p=0;p+W+max<x.length;p+=hop){if(out.length%500==499){msg(`聞き取り中… ${Math.round(p/x.length*100)}%`);await new Promise(r=>setTimeout(r))}let e=0;for(let i=0;i<W;i++)e+=x[p+i]**2;if(Math.sqrt(e/W)<.012){out.push(0);continue}
@@ -274,7 +276,13 @@ async function separate(buf){const sess=await loadModel(),sr=44100,n=Math.ceil(M
  return out}
 let dl;$('#save').onclick=async()=>{try{await dl.save({filename:'hamori.zip',data:zip('hamori.mid',midiFile())});msg('書き出しました。zipの中にMIDIが入っています。')}catch(e){if(e.code!=='declined')msg('書き出せませんでした。')}};
 dl={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}};$('#saves').hidden=false;
-async function render(){await prepare();const sr=44100,c=new OfflineAudioContext(2,Math.ceil((songLen()+.2)*sr),sr);schedule(c,0);const out=await c.startRendering(),ch=[out.getChannelData(0),out.getChannelData(1)];
+const mergedRanges=()=>{const m=[];[...ranges].sort((a,b)=>a[0]-b[0]).forEach(([a,z])=>{const l=m[m.length-1];if(l&&a<=l[1])l[1]=Math.max(l[1],z);else m.push([a,z])});return m};
+const cutting=()=>$('#cut').checked&&ranges.length>0;
+// join the chosen ranges, with a short silence between them
+function excerpt({ch,sr}){const segs=mergedRanges().map(([a,z])=>[Math.round(a*sr),Math.min(ch[0].length,Math.round(z*sr))]).filter(([a,z])=>z>a),gap=Math.round(sr*.4),len=segs.reduce((n,[a,z])=>n+z-a,0)+gap*(segs.length-1);
+ return{sr,ch:ch.map(x=>{const o=new Float32Array(len);let p=0;segs.forEach(([a,z])=>{const n=z-a,f=Math.min(sr*.02,n/2);for(let i=0;i<n;i++)o[p+i]=x[a+i]*Math.min(1,i/f,(n-i)/f);p+=n+gap});return o})}}
+async function render(){const data=await renderAll();return cutting()?excerpt(data):data}
+async function renderAll(){await prepare();const sr=44100,c=new OfflineAudioContext(2,Math.ceil((songLen()+.2)*sr),sr);schedule(c,0);const out=await c.startRendering(),ch=[out.getChannelData(0),out.getChannelData(1)];
  let p=0;for(const x of ch)for(const v of x)p=Math.max(p,Math.abs(v));const k=keepSong()?Math.min(1,.99/(p||1)):.9/(p||1);for(const x of ch)for(let i=0;i<x.length;i++)x[i]*=k;return{ch,sr}}
 async function toMp3({ch,sr}){const enc=new lamejs.Mp3Encoder(2,sr,192),[l,r]=ch.map(x=>Int16Array.from(x,v=>v*32767)),out=[];
  for(let i=0;i<l.length;i+=1152){if(i%(1152*500)==0){msg(`MP3を作っています… ${Math.round(i/l.length*100)}%`);await new Promise(q=>setTimeout(q))}out.push(new Uint8Array(enc.encodeBuffer(l.subarray(i,i+1152),r.subarray(i,i+1152))))}out.push(new Uint8Array(enc.flush()));return new Blob(out,{type:'audio/mpeg'})}
@@ -298,7 +306,7 @@ async function toMv({ch,sr}){const cfg=await aacOk(sr),v=await readVideo(src.fil
  const pad=Math.max(0,Math.round((v.start-dts0)/scale*sr)),shifted=ch.map(x=>{const o=new Float32Array(x.length+pad);o.set(x,pad);return o});
  await encodeAac(mux,shifted,cfg);mux.finalize();return new Blob([mux.target.buffer],{type:'video/mp4'})}
 async function exportAs(ext,make){msg(ext.toUpperCase()+'を作っています…');await new Promise(r=>setTimeout(r,50));
- try{const data=await make(await render());await dl.save({filename:'hamori.'+ext,data});msg('書き出しました。')}
+ try{const data=await make(await render());await dl.save({filename:($('#solo').checked?'hamori-voice':'hamori')+(cutting()?'-part':'')+'.'+ext,data});msg('書き出しました。')}
  catch(e){msg(e.code==='declined'?'':e.code==='no_aac'?'このブラウザではMP4を作れません。MP3を使ってください。':e.code==='no_video'?'この動画の映像は取り出せませんでした。「MP4（音声）」かMP3を使ってください。':'書き出せませんでした。')}}
 $('#mv').onclick=()=>exportAs('mp4',toMv);$('#mp3').onclick=()=>exportAs('mp3',toMp3);$('#mp4').onclick=()=>exportAs('mp4',toMp4);
 addEventListener('resize',()=>{draw();drawWave()});
