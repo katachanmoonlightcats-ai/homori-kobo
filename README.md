@@ -14,4 +14,5 @@
 
 ## 利用しているもの
 - 歌声分離モデル: UVR_MDXNET_9482（Ultimate Vocal Remover）
+- Rubber Band Library（rubberband-wasm、GPLv2。このアプリもGPLv2で公開してください）
 - onnxruntime-web / lamejs / mp4-muxer / mp4box（CDNから読み込み）

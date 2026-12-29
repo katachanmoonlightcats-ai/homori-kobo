@@ -143,29 +143,31 @@ function gate(c,t,id){const g=c.createGain();if(ranges.length){const m=[];ranges
   g.gain.setValueAtTime(0,0);m.forEach(([a,z])=>{const f=Math.min(.03,(z-a)/2);g.gain.setValueAtTime(0,t+a);g.gain.linearRampToValueAtTime(1,t+a+f);g.gain.setValueAtTime(1,t+z-f);g.gain.linearRampToValueAtTime(0,t+z)})}
  g.connect(c.destination);const n=Math.round(c.sampleRate*.7),ir=c.createBuffer(2,n,c.sampleRate);let seed=1;for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=Math.round(c.sampleRate*.02);i<n;i++){seed=seed*16807%2147483647;d[i]=(seed/1073741823.5-1)*(1-i/n)**3}}
  const rv=c.createConvolver(),wet=c.createGain();rv.buffer=ir;wet.gain.value=.18;g.connect(rv).connect(wet).connect(c.destination);return g}
-function psola(x,sr,tr,notes,off){const N=x.length,out=new Float32Array(N),ws=new Float32Array(N),ratio=new Float32Array(N);
- const f=tr.f.slice();tr.f.forEach((v,i)=>{if(!v)return;const near=tr.f.slice(Math.max(0,i-10),i+11).filter(q=>q).sort((p,q)=>p-q);if(near.length<4)f[i]=0;else{const m=near[near.length>>1];if(Math.abs(v-m)>7)f[i]=m}});
- const gap=Math.round(.15/tr.step);for(let i=1,last=0;i<f.length;i++)if(f[i]){if(i-last>1&&i-last<=gap&&f[last])for(let j=last+1;j<i;j++)f[j]=f[last]+(f[i]-f[last])*(j-last)/(i-last);last=i}
- const f0=i=>{const v=f[Math.max(0,Math.round((i/sr-.046)/tr.step))];return v?440*2**((v-69)/12):0};
+// how far to move the voice at each moment (held across gaps, so nothing drops out)
+function ratios(N,sr,tr,notes,off){const ratio=new Float32Array(N);
  notes.forEach(n=>{const a=Math.max(0,Math.round((n.s+off+.046)*sr)),z=Math.min(N,Math.round((n.s+n.d+off+.046)*sr));if(z<=a)return;
-  const got=tr.f.slice(Math.round((n.s+off)/tr.step),Math.round((n.s+n.d+off)/tr.step)).filter(v=>v).sort((p,q)=>p-q),sung=got.length?got[got.length>>1]:n.from;
-  ratio.fill(2**((n.m-sung)/12),a,z)});
- let k=ratio.find(v=>v)||1;const glide=1-Math.exp(-1/(sr*.012));for(let i=0;i<N;i++){const to=ratio[i]||k;k+=(to-k)*glide;ratio[i]=k}
- const marks=[];let p=0;while(p<N){const f=f0(p),T=Math.round(f?sr/f:sr*.008);let m=p+T;
-  if(f){let best=-Infinity;const h=T>>1;for(let d=p+Math.round(T*.85);d<=p+Math.round(T*1.15);d++){let a=0,b=1e-9;for(let i=-h;i<h;i+=2){const u=x[p+i]||0,v=x[d+i]||0;a+=u*v;b+=v*v}const c=a/Math.sqrt(b);if(c>best){best=c;m=d}}}
-  marks.push({at:p,T,v:!!f});p=m}
- let t=0,j=0;while(t<N){while(j+1<marks.length&&Math.abs(marks[j+1].at-t)<=Math.abs(marks[j].at-t))j++;
-  const g=marks[j],c=Math.round(t),step=g.v?g.T/ratio[Math.min(N-1,c)]:g.T;
-  for(let i=-g.T;i<g.T;i++){const a=g.at+i,b=c+i;if(a<0||a>=N||b<0||b>=N)continue;const w=.5+.5*Math.cos(Math.PI*i/g.T);out[b]+=x[a]*w;ws[b]+=w}
-  t+=Math.max(16,step)}
- for(let i=0;i<N;i++)out[i]/=Math.max(1,ws[i]);return out}
+  const span=tr.f.slice(Math.round((n.s+off)/tr.step),Math.round((n.s+n.d+off)/tr.step)),got=span.filter(v=>v).sort((p,q)=>p-q),mid=got[got.length>>1];
+  const sung=got.length>span.length/2&&Math.abs(mid-n.from)<1?mid:n.from;ratio.fill(2**((n.m-sung)/12),a,z)});
+ let k=ratio.find(v=>v)||1;const glide=1-Math.exp(-1/(sr*.012));for(let i=0;i<N;i++){const to=ratio[i]||k;k+=(to-k)*glide;ratio[i]=k}return ratio}
+let rb;
+async function loadShifter(){if(rb)return;if(!window.rubberband)await loadScript('https://cdn.jsdelivr.net/npm/rubberband-wasm@3.3.0/dist/index.umd.min.js');
+ const res=await fetch('rubberband.wasm');if(!res.ok)throw new Error('wasm');rb=await rubberband.RubberBandInterface.initialize(await WebAssembly.compile(await res.arrayBuffer()))}
+async function shiftVoice(x,sr,ratio){const O=rubberband.RubberBandOption,N=x.length,B=512,out=new Float32Array(N);
+ const st=rb.rubberband_new(sr,1,O.RubberBandOptionProcessRealTime|O.RubberBandOptionEngineFiner|O.RubberBandOptionFormantPreserved|O.RubberBandOptionPitchHighConsistency|O.RubberBandOptionThreadingNever,1,ratio[0]);
+ rb.rubberband_set_max_process_size(st,8192);const arr=rb.malloc(4),inp=rb.malloc(8192*4),arrO=rb.malloc(4),op=rb.malloc(8192*4);rb.memWritePtr(arr,inp);rb.memWritePtr(arrO,op);
+ let skip=rb.rubberband_get_start_delay(st),w=0;const pad=rb.rubberband_get_preferred_start_pad(st),block=new Float32Array(B);
+ const drain=()=>{for(let n;(n=rb.rubberband_available(st))>0;){const got=rb.rubberband_retrieve(st,arrO,Math.min(n,8192)),d=rb.memReadF32(op,got);let a=Math.min(skip,got);skip-=a;const c=Math.min(got-a,N-w);if(c>0){out.set(d.subarray(a,a+c),w);w+=c}}};
+ let tick=0;for(let p=-pad;w<N&&p<N+sr;p+=B){block.fill(0);const from=Math.max(0,p),to=Math.min(N,p+B);if(to>from)block.set(x.subarray(from,to),from-p);
+  rb.rubberband_set_pitch_scale(st,ratio[Math.max(0,Math.min(N-1,p))]);rb.memWrite(inp,block);rb.rubberband_process(st,arr,B,0);drain();
+  if(++tick%400===0){msg(`声のハモリを作っています… ${Math.round(w/N*100)}%`);await new Promise(q=>setTimeout(q))}}
+ rb.rubberband_delete(st);[arr,inp,arrO,op].forEach(q=>rb.free(q));return out}
 const useVoice=()=>!!src;
-function voiceBuf(v){const key=v.id+JSON.stringify(v.notes);if(src.cache[v.id]?.key!==key){
-  const b=src.buf,sr=b.sampleRate,len=Math.min(b.length,sr*600);
-  if(!src.mono){src.mono=new Float32Array(len);for(let ch=0;ch<b.numberOfChannels;ch++){const d=b.getChannelData(ch);for(let i=0;i<len;i++)src.mono[i]+=d[i]/b.numberOfChannels}}
-  const out=new AudioBuffer({length:len,sampleRate:sr});out.copyToChannel(psola(src.mono,sr,src.track,v.notes.map((n,i)=>({...n,from:mel[i].m})),src.off),0);src.cache[v.id]={key,out}}
- return src.cache[v.id].out}
-async function prepare(){if(!useVoice())return;msg('声のハモリを作っています…');await new Promise(r=>setTimeout(r,50));voices().forEach(v=>{if(!v.mel)voiceBuf(v)});msg('')}
+const voiceBuf=v=>src.cache[v.id].out;
+async function buildVoice(v){const key=JSON.stringify(v.notes),source=src;if(source.cache[v.id]?.key===key)return;
+ const b=source.buf,sr=b.sampleRate,len=Math.min(b.length,sr*600);
+ if(!source.mono){source.mono=new Float32Array(len);for(let ch=0;ch<b.numberOfChannels;ch++){const d=b.getChannelData(ch);for(let i=0;i<len;i++)source.mono[i]+=d[i]/b.numberOfChannels}}
+ const out=new AudioBuffer({length:len,sampleRate:sr});out.copyToChannel(await shiftVoice(source.mono,sr,ratios(len,sr,source.track,v.notes.map((n,i)=>({...n,from:mel[i].m})),source.off)),0);source.cache[v.id]={key,out}}
+async function prepare(){if(!useVoice())return;msg('声のハモリを作っています…');await new Promise(r=>setTimeout(r,50));await loadShifter();for(const v of voices())if(!v.mel)await buildVoice(v);msg('')}
 const useOrig=()=>!!src&&$('#orig').value!=='none';
 const keepSong=()=>!!src&&$('#orig').value==='full';
 const songLen=()=>Math.max(endT(),src?Math.min(src.buf.duration,600)-src.off:0);
