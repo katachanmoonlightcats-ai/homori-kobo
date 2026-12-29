@@ -14,4 +14,4 @@
 
 ## 利用しているもの
 - 歌声分離モデル: UVR_MDXNET_9482（Ultimate Vocal Remover）
-- onnxruntime-web / lamejs / mp4-muxer（CDNから読み込み）
+- onnxruntime-web / lamejs / mp4-muxer / mp4box（CDNから読み込み）
